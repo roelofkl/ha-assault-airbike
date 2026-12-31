@@ -51,7 +51,7 @@ Copy `custom_components/assault_airbike` into your Home Assistant `config/custom
 
 ## Ride-finished event
 
-`assault_airbike_ride_finished` fires once per ride (at the console's "finished" state, a reset, or a disconnect mid-ride) with:
+`assault_airbike_ride_finished` fires once per ride (at the console's "finished" state, a reset, or 10 minutes after a disconnect mid-ride) with:
 `start`, `end`, `duration_s`, `duration_min`, `distance_km`, `kcal`, `avg_power`, `max_power`, `avg_speed`, `max_speed`, `avg_cadence`, `max_cadence`, `mode`, `reason`.
 
 Example: phone notification after rides of a minute or more:
@@ -69,6 +69,25 @@ actions:
       message: >-
         {{ (trigger.event.data.duration_s / 60) | round(0) | int }} min,
         {{ trigger.event.data.kcal }} kcal, {{ trigger.event.data.distance_km }} km
+```
+
+## If Bluetooth drops mid-ride
+
+- The ride stays open for 10 minutes. If the bike comes back in that time, the ride carries on and is reported once, with the console's own totals.
+- Home Assistant reconnects by itself as soon as it sees the bike. If it doesn't, press the console's Bluetooth button.
+- Don't reload the integration to speed this up. It isn't needed, though a reload or a Home Assistant restart mid-ride no longer splits the ride either.
+- Averages and maximums don't include the seconds without a connection.
+
+## Correcting a lifetime total
+
+The `assault_airbike.set_total` action sets Total distance (km) or Total calories (kcal) to a value you give:
+
+```yaml
+action: assault_airbike.set_total
+target:
+  entity_id: sensor.airbike_total_distance
+data:
+  value: 603.2
 ```
 
 ## Apple Health (optional)

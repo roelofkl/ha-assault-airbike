@@ -5,6 +5,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import voluptuous as vol
+
 from homeassistant.components.sensor import (
     RestoreSensor,
     SensorDeviceClass,
@@ -18,6 +20,8 @@ from homeassistant.const import (
     UnitOfSpeed,
     UnitOfTime,
 )
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import entity_platform
 from homeassistant.util import dt as dt_util
 
 from .bike import AirBike
@@ -81,6 +85,17 @@ async def async_setup_entry(hass, entry, async_add_entities) -> None:
                          SensorDeviceClass.DISTANCE),
              TotalSensor(bike, "total_calories", "kcal", "kcal", None)]
     async_add_entities(ents)
+    entity_platform.async_get_current_platform().async_register_entity_service(
+        "set_total",
+        {vol.Required("value"): vol.All(vol.Coerce(float), vol.Range(min=0))},
+        _async_set_total,
+    )
+
+
+async def _async_set_total(entity: SensorEntity, call) -> None:
+    if not isinstance(entity, TotalSensor):
+        raise ServiceValidationError(f"{entity.entity_id} is not a lifetime total")
+    entity.bike.async_set_total(entity.field, call.data["value"])
 
 
 class LiveSensor(AirBikeEntity, SensorEntity):
@@ -143,7 +158,7 @@ class TotalSensor(AirBikeEntity, RestoreSensor):
 
     def __init__(self, bike, key, field, unit, device_class):
         super().__init__(bike, key)
-        self._field = field
+        self.field = field
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
         self._attr_suggested_display_precision = 2 if field == "distance_km" else 0
@@ -152,15 +167,17 @@ class TotalSensor(AirBikeEntity, RestoreSensor):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        if self.bike.totals_loaded:
+            return  # the integration's own store is more recent
         if (last := await self.async_get_last_sensor_data()) is not None and last.native_value is not None:
             try:
-                self.bike.totals[self._field] = max(
-                    self.bike.totals[self._field], float(last.native_value)
+                self.bike.totals[self.field] = max(
+                    self.bike.totals[self.field], float(last.native_value)
                 )
             except (TypeError, ValueError):
                 pass
 
     @property
     def native_value(self):
-        v = self.bike.totals[self._field]
-        return round(v, 3) if self._field == "distance_km" else int(v)
+        v = self.bike.totals[self.field]
+        return round(v, 3) if self.field == "distance_km" else int(v)
